@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two Hands — A Story Game</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#10131a;color:#eee;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;display:flex;min-height:100vh;align-items:center;justify-content:center}
+#shell{width:min(100vw,1120px);padding:14px}#gameframe{position:relative;border:4px solid #454653;background:#171923;box-shadow:0 18px 70px #0009;border-radius:8px;overflow:hidden}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;image-rendering:crisp-edges}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#10131acc;padding:20px}
+.panel{max-width:650px;background:#11121beF;border:3px solid #aaa3c5;box-shadow:7px 7px 0 #05060b;padding:24px 28px;text-align:center}
+h1{font-size:clamp(26px,5vw,48px);letter-spacing:3px;margin:0 0 10px;color:#f1e8df;text-shadow:3px 3px #625b72}
+.sub{color:#c5c2d0;line-height:1.6;font-size:13px}.btn{font:inherit;color:#171821;background:#e8d8c4;border:0;padding:12px 18px;margin:7px;cursor:pointer;box-shadow:3px 3px 0 #81778b}.btn:hover{background:#fff0d9;transform:translateY(-1px)}.small{font-size:11px;color:#b6b2c1;line-height:1.7}
+#dialog{position:absolute;left:4%;right:4%;bottom:5%;min-height:112px;background:#090a12f2;border:3px solid #aaa3c5;box-shadow:5px 5px 0 #05060b;padding:15px 19px;display:none;cursor:pointer}
+#speaker{font-size:11px;color:#d7b9a9;letter-spacing:2px;margin-bottom:7px}#line{font-size:clamp(13px,2vw,19px);line-height:1.45;color:#f4eee9;white-space:pre-wrap}#continue{position:absolute;right:15px;bottom:8px;color:#d9cde8;font-size:11px;animation:blink 1s infinite}@keyframes blink{50%{opacity:.2}}
+#hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;padding:10px 13px;font-size:11px;text-shadow:2px 2px #000;pointer-events:none;color:#f5eee5}
+#keys{position:absolute;left:50%;transform:translateX(-50%);bottom:7px;display:flex;gap:15px;background:#11121bd9;border:1px solid #6b6878;padding:6px 10px;font-size:10px;pointer-events:none}
+.keyset{display:flex;gap:4px;align-items:center}.key{border:1px solid #aaa;padding:2px 5px;background:#292b37;color:#eee}.off{color:#555!important;border-color:#444!important;background:#171820!important;text-decoration:line-through}
+#controls{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 2px;color:#bcb9c6;font-size:11px;flex-wrap:wrap}
+#controls button{font:inherit;background:#292b37;color:#eee;border:1px solid #666;padding:6px 10px;cursor:pointer}
+@media(max-width:600px){#shell{padding:3px}#controls{font-size:9px}.panel{padding:15px}#keys{gap:5px;font-size:8px}.key{padding:1px 3px}}
+</style></head>
+<body><div id="shell">
+<div id="gameframe">
+<canvas id="game" width="960" height="540"></canvas>
+<div id="hud"><span id="chapter">PROLOGUE — MARA</span><span id="weather">THE FIRST SNOW</span></div>
+<div id="keys">
+ <div class="keyset" id="leftKeys"><b>TOMAS</b><span class="key">WASD</span><span class="key" id="runKey">SHIFT</span><span class="key" id="jumpKey">SPACE</span><span class="key" id="grabKey">E</span><span class="key">Q</span></div>
+ <div class="keyset" id="rightKeys"><b>LINA</b><span class="key">←↑→↓</span><span class="key">R-SHIFT</span><span class="key">R-CTRL</span><span class="key">ENTER</span></div>
+</div>
+<div id="dialog"><div id="speaker"></div><div id="line"></div><div id="continue">▼ CLICK / ENTER</div></div>
+<div id="overlay"><div class="panel"><h1>TWO HANDS</h1><p class="sub">Your left hand is her father. Your right hand is her.<br>Only one of them gets stronger.</p><p class="small">A quiet story about growing up, growing old, and learning to hold on.</p><button class="btn" id="start">BEGIN THE STORY</button><button class="btn" id="how">HOW TO PLAY</button><p class="small">Best experienced with both hands on one keyboard.<br>Sound is generated locally. No internet connection required.</p></div></div>
+</div>
+<div id="controls"><span>WASD Tomas · Arrows Lina · E interact · Enter advance dialogue · Q call</span><span><button id="pause">PAUSE</button> <button id="sound">SOUND: ON</button> <button id="restart">RESTART</button></span></div>
+</div>
+<script>
+(()=> {
+const c=document.getElementById('game'),ctx=c.getContext('2d'),overlay=document.getElementById('overlay'),dialog=document.getElementById('dialog');
+const $=id=>document.getElementById(id);
+let keys={},scene=0,step=0,dialogue=null,di=0,paused=false,sound=true,started=false,handMode=false,chapterTime=0,achievement={};
+const W=960,H=540,ground=430;
+const chapters=[
+{title:'PROLOGUE — MARA',year:'THIRTY-TWO YEARS AGO',season:'DUSK',sky:['#887f91','#d9b7ad'],tomas:33,lina:3,lines:[['MARA','So we can find our way up in the dark. And so the tree knows it’s ours.'],['TOMAS','Trees don’t know things.'],['MARA','This one does. Look, Lina. Here it comes.'],['NARRATOR','The first snowflake lands on Lina’s mitten. She stares at it, amazed.']]},
+{title:'CHAPTER 1 — UP ON YOUR SHOULDERS',year:'TWO WINTERS LATER · LINA 5 / TOMAS 35',season:'FIRST SNOW',sky:['#d4b9b4','#e7e6d0'],lines:[['BRUNO','First snow today, Tomas. My knee says noon.'],['TOMAS','Your knee said noon last year. It snowed at four.'],['BRUNO','My knee was younger then.'],['LINA','Papa, are we going to Mama’s bench?'],['TOMAS','…Yes. We’re going to Mama’s bench.'],['LINA','The water’s angry.'],['TOMAS','It’s just cold. Come here.'],['LINA','A bird! A rock! Another rock! Papa, you’re a mountain.'],['TOMAS','I’m a tired mountain.'],['LINA','I did it!'],['TOMAS','You did. I just stood there.'],['LINA','Hold my hand. No, the real way.'],['LINA','Is that Mama’s?'],['TOMAS','It is.'],['LINA','Can I touch it?'],['LINA','It’s cold. Is Mama cold?'],['TOMAS','No. Not anymore.'],['LINA','When’s it coming?'],['TOMAS','Soon. It doesn’t like being watched.'],['TOMAS','Lina.'],['LINA','What?'],['TOMAS','Nothing. Just checking you’re here.'],['TOMAS','She’d have liked this one.']]},
+{title:'CHAPTER 2 — I CAN DO IT MYSELF',year:'SEVEN YEARS LATER · LINA 12 / TOMAS 42',season:'COLD WIND',sky:['#a9b8ba','#d9d8cb'],lines:[['BRUNO','Snow at two. My knee guarantees it.'],['LINA','Your knee’s never right, Bruno.'],['BRUNO','It’s right about you being rude.'],['TOMAS','You used to make me carry you.'],['LINA','I was a baby.'],['TOMAS','You were five.'],['LINA','I want to go first.'],['TOMAS','It’s not safe.'],['LINA','You always say that. You say that about everything. You say that about the bus.'],['TOMAS','The bus isn’t safe.'],['LINA','I’m not a baby! Why do you always have to — Mama would have let me.'],['TOMAS','…Go on, then.'],['LINA','You’re heavy.'],['TOMAS','I’m a mountain.'],['LINA','You’re a tired mountain.'],['LINA','Sorry. About the Mama thing.'],['TOMAS','She wouldn’t have let you either. She’d have gone first and then pretended she was scared, so you’d feel brave helping her.'],['LINA','…That’s sneaky.'],['TOMAS','That was your mother.']]},
+{title:'CHAPTER 3 — THE LAST SNOW BEFORE',year:'SEVEN YEARS LATER · LINA 19 / TOMAS 49',season:'LATE SNOW',sky:['#b8aeb0','#e6d8c8'],lines:[['BRUNO','Snow at three. And I hear you’re abandoning us for the big lights.'],['LINA','Just for four years.'],['BRUNO','That’s what my brother said. Thirty years ago. He sends a card.'],['LINA','Since when do you walk so slowly?'],['TOMAS','Since you started running.'],['TOMAS','Lina, I —'],['TOMAS','When you get there —'],['TOMAS','Your mother would —'],['TOMAS','I made you —'],['TOMAS','Nothing.'],['TOMAS','I had it.'],['LINA','I know you had it.'],['TOMAS','For the city. So you have something that isn’t made of concrete.'],['LINA','You made this?'],['TOMAS','It’s a kestrel. Or it’s a pigeon. It depends how you hold it.'],['LINA','Papa. You can say it, you know. Whatever it is.'],['TOMAS','…The snow’s late.'],['NARRATOR','The next morning, the train pulls in. Lina hugs him, gets on, and leaves.'],['NARRATOR','Tomas walks home alone. Bruno raises a hand. Tomas raises one back.']]},
+{title:'INTERLUDE — SIX WINTERS',year:'SIX YEARS PASS',season:'WINTER AFTER WINTER',sky:['#8e9ba4','#c4cbd0'],lines:[['LINA · 20','Papa! I sold a painting! Okay, my flatmate bought it, but it counts!'],['LINA · 21','Sorry I couldn’t come back. Exams. Save me some snow.'],['LINA · 23','Work’s crazy. I’ll call Sunday.'],['LINA · 25','Happy first snow. …Did it snow? I forgot to check.'],['LINA · 27','Hey. It’s me. Call me back sometime.'],['NARRATOR','No message. Tomas checks the phone. Puts it away.']]},
+{title:'CHAPTER 4 — THE STEP',year:'TWELVE YEARS LATER · LINA 31 / TOMAS 61',season:'FIRST SNOW',sky:['#aeb6b2','#ded8c9'],lines:[['LINA','Hi, Papa.'],['TOMAS','You’re…'],['LINA','Seven months. Sam couldn’t get off work. I wanted to tell you in person. And I wanted… the snow’s tomorrow, isn’t it?'],['TOMAS','Bruno’s son runs it now. He’s wrong about the weather even more than Bruno was.'],['LINA','Come on. Up.'],['TOMAS','You shouldn’t, not with —'],['LINA','You carried me up this rock a hundred times. Step.'],['TOMAS','You stopped coming home.'],['LINA','I know.'],['TOMAS','I thought you were… like your mother. That one day you’d just be gone, and I’d only have a bench.'],['LINA','I wasn’t leaving you. I was trying to be someone who didn’t need carrying. And then I didn’t know how to come back without it looking like I’d failed.'],['TOMAS','Coming home isn’t failing.'],['LINA','I know that now. I’m about to be someone’s mountain. It’s terrifying.'],['LINA','So we can find our way up in the dark.'],['TOMAS','Is it a boy or a girl?'],['LINA','A boy. We’re calling him Tom.'],['TOMAS','Poor child.'],['LINA','After you, you idiot.'],['TOMAS','I know. …I know. Poor child.']]},
+{title:'CHAPTER 5 — HAND IN HAND',year:'TWO YEARS LATER · LINA 33 / TOMAS 63',season:'FIRST SNOW',sky:['#9faab0','#d4d6d1'],lines:[['LINA','Papa, you don’t have to go up this year.'],['TOMAS','It’s the first snow.'],['LINA','It’ll snow down here too.'],['TOMAS','It’s not the same snow.'],['TOMAS','It’s just cold.'],['LINA','I know, Papa. Come here.'],['LINA','Bruno’s son put that in. For you.'],['TOMAS','I’ll have to complain about it.'],['TOMAS','Mara?'],['LINA','It’s Lina, Papa.'],['TOMAS','I know. …I know. You look like her when you’re cross.'],['TOMAS','This is where I wait.'],['LINA','No, it isn’t.'],['TOMAS','A bird. …A rock. Another rock.'],['LINA','Papa, you’re heavy.'],['TOMAS','You’re the mountain now.'],['TOMAS','Next year, you bring the boy.'],['LINA','We’ll all come.'],['TOMAS','Lina. Next year. You bring the boy.'],['LINA','…I’ll bring him.']]},
+{title:'CHAPTER 6 — ONE KEY',year:'TWO YEARS LATER · LINA 35 / TOMAS 65',season:'SNOW FROM THE WINDOW',sky:['#68727d','#c1c9ce'],lines:[['TOMAS','Lina.'],['LINA','I’m here.'],['TOMAS','Lina.'],['LINA','Still here, Papa.'],['TOMAS','Is it snowing?'],['LINA','Not yet. Bruno’s son says tonight.'],['TOMAS','Then it’ll be tomorrow.'],['TOMAS','I carried you.'],['LINA','I know.'],['TOMAS','…You were heavy.'],['TOMAS','Tomorrow. You go up.'],['LINA','I’m not leaving you.'],['TOMAS','Someone has to watch it. It doesn’t like being watched. But it likes being waited for.'],['TOMAS','Lina.'],['NARRATOR','Morning. Tom stands in the doorway.'],['TOM','Mama? Is Grandpa still sleeping?'],['NARRATOR','Lina holds her son for a long time. The window behind them is white with low cloud.']]},
+{title:'EPILOGUE — TWO HANDS',year:'TWO YEARS LATER · LINA 37 / TOM 6',season:'THE FIRST SNOW',sky:['#aebfc1','#e5e2d6'],lines:[['BRUNO’S SON','Snow at noon. Dad’s knee says so. He still phones me from the care home to tell me.'],['TOM','A bird! A rock! Mama, you’re a mountain.'],['LINA','I’m a tired mountain.'],['TOM','So we can find our way up in the dark.'],['LINA','Who told you that?'],['TOM','You did. Like, a hundred times.'],['TOM','Is Grandpa cold up here?'],['LINA','No. Not anymore.'],['LINA','Tom.'],['TOM','What?'],['LINA','Nothing. Just checking you’re here.'],['NARRATOR','The first snow falls. Tom tries to catch it on his tongue. Lina watches him, not the snow.'],['NARRATOR','Hold on to someone.']]}
+];
+let chapter=0,worldX=0,player={x:100,y:ground-48,vx:0,vy:0},daughter={x:155,y:ground-40,vx:0,vy:0},carry=false,hand=false,climb=0,done=false,callCount=0,drift=0,toast='',toastTimer=0,snow=[],frame=0,landmark=0,chapterIntro=true,oneHand=false,active='T',lastCall=0,levelLength=1780;
+const landmarks=[{x:330,name:'THE STREAM'},{x:650,name:'THE STEP'},{x:970,name:'THE LEDGE'},{x:1280,name:'THE RED PINE'},{x:1600,name:'THE BENCH'}];
+const scenes=[{start:0,end:0},{start:0,end:5},{start:0,end:4},{start:0,end:5},{start:0,end:0},{start:0,end:5},{start:0,end:0},{start:0,end:0},{start:0,end:0}];
+function beep(freq=440,dur=.08,type='sine',vol=.035){if(!sound)return;try{let a=new(window.AudioContext||window.webkitAudioContext)(),o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.value=freq;g.gain.value=vol;o.connect(g);g.connect(a.destination);o.start();g.gain.exponentialRampToValueAtTime(.001,a.currentTime+dur);o.stop(a.currentTime+dur)}catch(e){}}
+function showPanel(title,body,buttons){overlay.style.display='flex';overlay.innerHTML=`<div class="panel"><h1>${title}</h1><p class="sub">${body}</p>${buttons.map(b=>`<button class="btn" data-act="${b[1]}">${b[0]}</button>`).join('')}<p class="small">Tomas: WASD · Shift run · Space jump · E interact/carry · Q call<br>Lina: Arrow keys · Right Ctrl jump/boost · Enter hold hands</p></div>`;overlay.querySelectorAll('button').forEach(b=>b.onclick=()=>action(b.dataset.act))}
+function action(a){if(a==='start'){overlay.style.display='none';started=true;chapter=0;beginChapter()}if(a==='how')showPanel('HOW TO PLAY','Control two people at once. Walk Tomas with WASD and Lina with the arrow keys. Press E near Lina or an object to interact. Hold Enter while beside Tomas to hold hands. Press Q to call Lina. At certain moments one character must help the other. There are no fail states.',[['BACK','menu']]);if(a==='menu')showPanel('TWO HANDS','A story told with both hands.',[['BEGIN THE STORY','start']]);if(a==='resume'){paused=false;overlay.style.display='none'}if(a==='restart')location.reload()}
+$('start').onclick=()=>action('start');$('how').onclick=()=>action('how');$('pause').onclick=()=>{if(!started)return;paused=true;showPanel('PAUSED','Take your time.',[['RESUME','resume'],['RESTART','restart']])};$('restart').onclick=()=>action('restart');$('sound').onclick=()=>{sound=!sound;$('sound').textContent='SOUND: '+(sound?'ON':'OFF');beep(520)};
+function beginChapter(){worldX=0;player={x:100,y:ground-48,vx:0,vy:0};daughter={x:160,y:ground-40,vx:0,vy:0};carry=false;hand=false;climb=0;landmark=0;chapterTime=0;callCount=0;done=false;di=0;dialogue=null;chapterIntro=true;$('chapter').textContent=chapters[chapter].title;$('weather').textContent=chapters[chapter].season;updateKeys();if(chapter===0){dialogue=chapters[0].lines;openDialogue()}else if(chapter===4){dialogue=chapters[4].lines;openDialogue()}else if(chapter===7){dialogue=null;dialog.style.display='none';callCount=0;toast='ONLY Q REMAINS';toastTimer=180;}else if(chapter===8){dialogue=chapters[8].lines;openDialogue()}else{dialogue=chapters[chapter].lines.slice(0,chapter===1?5:chapter===2?3:chapter===3?3:chapter===5?4:4);openDialogue()}}
+function openDialogue(){if(!dialogue||di>=dialogue.length){dialogue=null;dialog.style.display='none';return}let [s,t]=dialogue[di];$('speaker').textContent=s;$('line').textContent=t;dialog.style.display='block'}
+function nextDialogue(){if(!dialogue)return;di++;if(di>=dialogue.length){dialogue=null;dialog.style.display='none';if(chapter===0){chapter=1;beginChapter()}else if(chapter===4){chapter=5;beginChapter()}else if(chapter===7){chapter=8;beginChapter()}else if(chapter===8){finishGame()}else if(done){chapter++;beginChapter()}else{chapterIntro=false}}else openDialogue()}
+dialog.onclick=nextDialogue;
+function finishGame(){showPanel('TWO HANDS','The first snow falls. Tom tries to catch it on his tongue. Lina watches him, not the snow.<br><br><b>Hold on to someone.</b>',[['PLAY AGAIN','restart']])}
+function updateKeys(){let runOff=chapter>=3,jumpOff=chapter>=5,grabOff=chapter>=6;$('runKey').classList.toggle('off',runOff);$('jumpKey').classList.toggle('off',jumpOff);$('grabKey').classList.toggle('off',grabOff);if(chapter===7){$('leftKeys').style.opacity='.15';$('rightKeys').style.opacity='1'}else if(chapter===8){$('leftKeys').style.opacity='1';$('leftKeys').querySelector('b').textContent='LINA';$('rightKeys').querySelector('b').textContent='TOM'}else{$('leftKeys').style.opacity='1';$('rightKeys').style.opacity=chapter===3||chapter===4?'.2':'1';$('leftKeys').querySelector('b').textContent='TOMAS';$('rightKeys').querySelector('b').textContent='LINA'}}
+function call(){if(dialogue){nextDialogue();return}if(chapter===7){const lastWords=[chapters[7].lines[0],chapters[7].lines[2],chapters[7].lines[4],chapters[7].lines[7],chapters[7].lines[9],chapters[7].lines[13]];if(callCount<6){let l=lastWords[callCount];$('speaker').textContent=l[0];$('line').textContent=l[1];dialog.style.display='block';callCount++;if(callCount===6){setTimeout(()=>{dialog.style.display='none';$('leftKeys').style.opacity='.1';toast='LINA CLIMBS ALONE';toastTimer=220;},2600)}}else beep(110,.2,'triangle');return}
+if(chapter===1){showLine('TOMAS','Lina.');}else if(chapter===2){showLine('TOMAS','Careful!')}else if(chapter===3){let a=['Lina, I —','When you get there —','Your mother would —','I made you —','Nothing.'];showLine('TOMAS',a[Math.min(callCount++,4)])}else if(chapter===5){showLine('TOMAS','The snow’s late.')}else if(chapter===6){showLine('TOMAS',callCount++%2?'Lina.':'Mara?')}else if(chapter===8){showLine('LINA','Tom.')}beep(330,.1)}
+function showLine(s,t){$('speaker').textContent=s;$('line').textContent=t;dialog.style.display='block';setTimeout(()=>{if(!dialogue)dialog.style.display='none'},2300)}
+function interact(){if(dialogue){nextDialogue();return}if(chapter===1&&worldX<500&&!carry){carry=true;daughter.x=player.x;toast='LINA RIDES ON TOMAS’S SHOULDERS';beep(620)}else if(chapter===1&&worldX>550&&worldX<800){climb=1;toast='LINA CLIMBS UP';beep(560)}else if(chapter===1&&worldX>800&&worldX<1450){hand=!hand;beep(740,.12)}else if(chapter===5&&worldX>400&&worldX<850){hand=!hand;beep(740)}else if(chapter===6&&worldX>1000){carry=true;toast='LINA CARRIES TOMAS';beep(620)}else if(chapter===8&&worldX>300&&worldX<800){carry=true;beep(620)}else{beep(180,.08)}}
+function movement(){if(dialogue||paused||!started)return;let left=keys.a||keys.ArrowLeft,right=keys.d||keys.ArrowRight,up=keys.w||keys.ArrowUp,down=keys.s||keys.ArrowDown;
+let canT=chapter!==7,canL=chapter!==3&&chapter!==4&&chapter!==7;
+if(chapter===8){canT=true;canL=true}
+let speed=keys.Shift?3.3:2.05;if(chapter>=3&&chapter<=6)speed=1.65;if(chapter===6)speed=1.2;
+if(canT){let dx=(keys.d?1:0)-(keys.a?1:0);if(chapter===8)dx=(keys.d?1:0)-(keys.a?1:0);player.vx=dx*speed;if(chapter===6){player.vx=0; if(keys.q)call()}if(chapter===5&&jumpOff){player.vx*=.65}if(chapter===6){}else player.x+=player.vx;}
+if(canL&&!carry){let dx=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0);daughter.vx=dx*(keys.ShiftRight?3:2.15);daughter.x+=daughter.vx;}
+if(carry){daughter.x=player.x+8;daughter.y=player.y-34}
+if(hand||chapter===6&&keys.Enter){let follow=player.x+42;daughter.x+=(follow-daughter.x)*.18;if(chapter===6)player.x+=(daughter.x-42-player.x)*.2}
+
+if(chapter===7){player.x=0;daughter.x+=((keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0))*1.8;}
+if(chapter===8&&carry){daughter.x=player.x+8;daughter.y=player.y-35}
+if(keys[' ']&&chapter<5&&player.y>=ground-48){player.vy=-8.5;beep(250,.05)}if(keys.Control&&daughter.y>=ground-40){daughter.vy=-7.5;beep(290,.05)}
+player.vy+=.42;player.y+=player.vy;if(player.y>ground-48){player.y=ground-48;player.vy=0}
+daughter.vy+=.42;daughter.y+=daughter.vy;if(daughter.y>ground-40){daughter.y=ground-40;daughter.vy=0}
+if(chapter===5&&player.x>600&&player.x<760&&!hand){player.x-=.35;toast='';}
+if(chapter===6&&!hand){drift+=.02;player.x+=Math.sin(drift)*.7}
+let max=levelLength-100;player.x=Math.max(40,Math.min(max,player.x));daughter.x=Math.max(30,Math.min(max,daughter.x));
+worldX=Math.max(0,Math.min(max,((chapter===7)?daughter.x:Math.max(player.x,daughter.x))-180));
+chapterTime++;
+let target=landmarks.findIndex((m,i)=>worldX>m.x-170&&worldX<m.x+80);if(target>=0&&target!==landmark){landmark=target;toast=landmarks[target].name;toastTimer=150;beep(520,.05)}
+if(worldX>levelLength-270&&!done){done=true;endChapter()}
+}
+function endChapter(){if(chapter===1){dialogue=[['NARRATOR','The first snow starts. Lina laughs and tries to catch it on her tongue. Tomas watches her, not the snow.'],['NARRATOR','Two winters later.']];di=0;openDialogue()}
+else if(chapter===2){dialogue=[['NARRATOR','At the bench, Lina takes one earbud out and offers it to him. He listens to her music with a deeply puzzled face. She laughs.']];di=0;openDialogue()}
+else if(chapter===3){dialogue=[['NARRATOR','The next morning, the train pulls in. Lina hugs him, gets on, and leaves.']];di=0;openDialogue()}
+else if(chapter===5){dialogue=[['NARRATOR','The first snow falls on all three of them.']];di=0;openDialogue()}
+else if(chapter===6){dialogue=[['NARRATOR','Snow begins almost immediately.']];di=0;openDialogue()}
+else if(chapter===8){finishGame()}
+else if(chapter===7){dialogue=[['LINA','It came, Papa. I waited for it.']];di=0;openDialogue()}
+}
+function rect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(Math.round(x),Math.round(y),w,h)}
+function drawPerson(x,y,kind,age,dir=1){let old=kind==='T'&&(chapter>=5),girl=kind==='L';let coat=girl?(chapter===1?'#b45e69':chapter===2?'#49677a':'#8a596e'):(old?'#777b7b':'#d6d2d6'),skin='#d99b70',hair=girl?'#292b43':old?'#51483e':'#49372f';
+ // shadow
+ rect(x-12,y+43,27,4,'#252d35aa');
+ // legs
+ rect(x-8,y+31,7,14,'#383b4b');rect(x+2,y+31,7,14,'#383b4b');
+ // coat body
+ rect(x-12,y+12,27,23,coat);rect(x-15,y+18,6,17,coat);
+ // head and hair
+ rect(x-8,y-6,19,21,skin);rect(x-10,y-12,21,9,hair);rect(x-13,y-6,7,15,hair);
+ if(girl){rect(x-13,y-14,22,5,chapter===1?'#b64b55':'#28334a');if(chapter===1)rect(x-12,y-19,21,7,'#b64b55');}
+ else{rect(x-9,y-15,21,6,hair);rect(x+5,y-12,7,7,hair)}
+ rect(x+(dir>0?5:-7),y+1,3,3,'#282333');
+ if(old){rect(x-16,y+17,4,21,'#6b6259');rect(x-17,y+36,5,3,'#443f3c')}
+}
+function draw(){ctx.clearRect(0,0,W,H);let sky=chapters[chapter]?.sky||['#aebfc1','#e5e2d6'];let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,sky[0]);g.addColorStop(1,sky[1]);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant mountain silhouettes
+ for(let i=0;i<6;i++){let x=(i*220-(worldX*.18)%220);ctx.fillStyle=['#7d9190','#82948e','#9a9e8d'][i%3];ctx.beginPath();ctx.moveTo(x-80,350);ctx.lineTo(x+70,150+(i%3)*25);ctx.lineTo(x+240,350);ctx.fill()}
+ // snow haze / cloud
+ for(let i=0;i<18;i++){let x=(i*77-worldX*.35)%1050;if(x<0)x+=1050;rect(x,100+(i*31)%170,40+(i%4)*15,3,'#ffffff20')}
+ // background village
+ for(let i=0;i<8;i++){let x=i*145-worldX*.55%1160;rect(x,335,74,55,'#657d79');rect(x-7,326,88,13,'#8a8580');rect(x+14,351,12,20,'#394d4c')}
+ // ground path
+ rect(0,ground,W,H-ground,'#625d59');rect(0,ground,W,5,'#c2b5a1');for(let i=0;i<100;i++){let x=(i*31-worldX)%1000;if(x<0)x+=1000;rect(x,ground+12+(i%5)*13,10,2,'#9b8c7c')}
+ // landmarks
+ landmarks.forEach((m,i)=>{let x=m.x-worldX+180;if(x<-80||x>W+80)return;
+ if(i===0){rect(x-30,ground-12,170,12,'#6d9b9a');for(let k=0;k<4;k++)rect(x+k*36,ground-18-(k%2)*7,22,7,'#b9c6bc');}
+ if(i===1){rect(x,ground-76,65,76,'#827d73');rect(x+5,ground-81,55,9,'#aaa18f')}
+ if(i===2){rect(x,ground-3,120,3,'#c6b8a1');rect(x+15,ground-110,4,108,'#806d57');rect(x+15,ground-110,105,4,'#806d57')}
+ if(i===3){rect(x+25,ground-135,13,135,'#6d4939');for(let k=0;k<5;k++){rect(x-25+k*12,ground-140+k*12,100-k*8,13,'#647b58')}rect(x+5,ground-96,32,5,'#bd5b65')}
+ if(i===4){rect(x+10,ground-34,115,7,'#795f4d');rect(x+20,ground-55,8,23,'#765d4d');rect(x+105,ground-55,8,23,'#765d4d');rect(x+45,ground-28,3,20,'#8b7967');rect(x+54,ground-28,3,20,'#8b7967');rect(x+37,ground-23,45,2,'#d3b77c')}
+ if(i<4){rect(x,ground+5,1,1,'#fff')}
+ });
+ // red ribbons and pine marker
+ // characters
+ let px=player.x-worldX+180,dx=daughter.x-worldX+180;
+ if(chapter===1&&carry){drawPerson(px,player.y-26,'L',5);drawPerson(px,player.y,'T',35)}
+ else if(chapter===6&&carry){drawPerson(px,player.y-27,'T',63);drawPerson(px,player.y,'L',33)}
+ else if(chapter===8&&carry){drawPerson(px,player.y-27,'T',6);drawPerson(px,player.y,'L',37)}
+ else{drawPerson(px,player.y,'T',chapters[chapter].tomas||35,player.vx>=0?1:-1);if(chapter!==7)drawPerson(dx,daughter.y,'L',chapters[chapter].lina||5,daughter.vx>=0?1:-1)}
+ // bench plaque
+ let bx=landmarks[4].x-worldX+180;if(bx>-100&&bx<960){rect(bx+32,ground-20,70,12,'#b89b62');ctx.fillStyle='#332b24';ctx.font='7px monospace';ctx.fillText('FOR MARA',bx+39,ground-11)}
+ // snow
+ if(chapter!==0){for(let i=0;i<70;i++){let x=(i*139+frame*(.25+(i%4)*.12))%W,y=(i*67+frame*(.5+(i%5)*.18))%H;rect(x,y,2,3,'#f4f1edaa')}}
+ // foreground dark vignette
+ let vg=ctx.createLinearGradient(0,0,0,H);vg.addColorStop(0,'#00000022');vg.addColorStop(.8,'transparent');vg.addColorStop(1,'#1a1a2033');ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+ if(toastTimer>0){ctx.fillStyle='#10121ad9';ctx.fillRect(350,76,260,34);ctx.strokeStyle='#c8b9b0';ctx.strokeRect(350,76,260,34);ctx.fillStyle='#f3e9de';ctx.font='13px monospace';ctx.textAlign='center';ctx.fillText(toast,480,98);ctx.textAlign='left';toastTimer--}
+ // age label and chapter caption
+ ctx.fillStyle='#11131ab8';ctx.fillRect(15,465,270,42);ctx.fillStyle='#f1e8de';ctx.font='12px monospace';ctx.fillText(chapter===8?'LINA 37  ·  TOM 6':chapter===7?'LINA 35  ·  TOMAS 65':`LINA ${chapters[chapter].lina||3}  ·  TOMAS ${chapters[chapter].tomas||33}`,26,490);
+}
+function loop(){requestAnimationFrame(loop);frame++;if(started&&!paused)movement();draw()}
+document.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' ','Enter'].includes(e.key))e.preventDefault();if(!keys[e.key]){if(e.key==='q'||e.key==='Q')call();if(e.key==='e'||e.key==='E')interact();if(e.key==='Enter'&&dialogue)nextDialogue();if(e.key==='Enter'&&!dialogue&&started)hand=!hand;}keys[e.key]=true});
+document.addEventListener('keyup',e=>{keys[e.key]=false;if(e.key==='Enter')hand=false});
+showPanel('TWO HANDS','Your left hand is her father. Your right hand is her.<br>Only one of them gets stronger.',[['BEGIN THE STORY','start'],['HOW TO PLAY','how']]);
+loop();
+})();
+</script></body></html>
